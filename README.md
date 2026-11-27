@@ -35,15 +35,12 @@ First, install uv if you don't have it:
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Create and activate a virtual environment:
+Check out the submodules, then create the environment from `pyproject.toml` / `uv.lock`
+(the Dynamixel SDK installs from its submodule):
 ```bash
-uv venv --python 3.11
-source .venv/bin/activate  # Run this every time you open a new shell
-git submodule init
-git submodule update
-uv pip install -r requirements.txt
-uv pip install -e .
-uv pip install -e third_party/DynamixelSDK/python
+git submodule update --init
+uv sync --python 3.11     # includes the I2RT YAM arm (yam group); --no-group yam to skip it
+source .venv/bin/activate  # or prefix commands with `uv run`
 ```
 
 ### Option 2: Docker
@@ -212,9 +209,10 @@ At this point, your CAN devices are correctly configured. If you encounter CAN c
 
 ### YAM GELLO Usage (Recommended)
 
-First, install the YAM-specific dependency:
-- **YAM**: [I2RT](https://github.com/i2rt-robotics/i2rt)
-- `uv pip install -e third_party/i2rt`
+The YAM-specific dependency, [I2RT](https://github.com/i2rt-robotics/i2rt), is the `yam`
+dependency group, which `uv sync` installs by default. It comes from the git source pinned in
+`uv.lock` (see `[tool.uv.sources]` in `pyproject.toml`); after pushing i2rt changes, update the
+pin with `uv lock --upgrade-package i2rt`.
 
 **Testing in Simulation:**
 Launch the simulation with the auto-generated sim config file:
@@ -335,9 +333,8 @@ python gello/factr/gravity_compensation.py --config configs/yam_gello_factr_hw.y
 
 Install development dependencies and set up pre-commit hooks to ensure code quality before contributing:
 ```bash
-uv pip install -r requirements_dev.txt
-uv pip install pre-commit
-pre-commit install
+uv sync            # the dev dependency group (incl. pre-commit) is installed by default
+uv run pre-commit install
 ```
 
 The codebase uses `isort` and `black` for code formatting.

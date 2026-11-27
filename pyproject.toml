@@ -1,0 +1,75 @@
+[project]
+name = "gello"
+version = "0.0.1"
+description = "software for GELLO"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Philipp Wu", email = "philippwu@berkeley.edu" }]
+# i2rt (the yam extra) needs 3.10; 3.8 and 3.9 are past end of life.
+requires-python = ">=3.10"
+classifiers = ["Programming Language :: Python :: 3"]
+dependencies = [
+    # keep in alphabetical order
+    "dm-control",
+    "dynamixel-sdk",
+    "numpy",
+    "numpy-quaternion",
+    "omegaconf==2.3.0",
+    "pillow",
+    "pin==3.7.0",
+    "pure-python-adb",
+    "pygame",
+    "pyquaternion",
+    "pyqt6",
+    "pyrealsense2",
+    "pyspacemouse",
+    "pyzmq",
+    "quaternion",
+    "setuptools",
+    "termcolor",
+    "tyro",
+    "ur-rtde",
+    "xarm",
+    "xarm-python-sdk",
+    "zmq",
+]
+
+[dependency-groups]
+# I2RT YAM arm support (gello.robots.yam). On by default (see default-groups) so a plain
+# `uv sync` / `uv run` keeps it installed; opt out with --no-group yam.
+yam = ["i2rt"]
+dev = [
+    # keep in alphabetical order
+    "black",
+    "flake8",
+    "flake8-docstrings",
+    "ipdb",
+    "isort",
+    "jupyterlab",
+    "mypy",
+    "neovim",
+    "pre-commit",
+    "pyright",
+    "pytest",
+    "python-lsp-server[all]",
+]
+
+[tool.uv]
+default-groups = ["dev", "yam"]
+# pin 3.7.0's wheels link liburdfdom_*.so.4.0 and libtinyxml2.so.10, but its metadata leaves
+# cmeel-urdfdom and cmeel-tinyxml2 unbounded, so an unconstrained resolve picks newer majors and
+# `import pinocchio` fails.
+constraint-dependencies = ["cmeel-urdfdom>=4,<5", "cmeel-tinyxml2>=10,<11"]
+
+[tool.uv.sources]
+# The submodule must be checked out first: git submodule update --init
+dynamixel-sdk = { path = "third_party/DynamixelSDK/python", editable = true }
+i2rt = { git = "ssh://git@github.com/ac-rad/i2rt.git", branch = "main" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+# gello's subpackages have no __init__.py, so package discovery would miss them; ship the tree.
+packages = ["gello"]
