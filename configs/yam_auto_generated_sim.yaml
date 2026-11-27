@@ -1,0 +1,20 @@
+robot:
+  _target_: gello.robots.sim_robot.MujocoRobotServer
+  xml_path: third_party/mujoco_menagerie/i2rt_yam/yam.xml
+  gripper_xml_path: null
+  host: 127.0.0.1
+  port: 6001
+  scale_gripper_to_ctrlrange: true
+  max_joint_vel: 1.0
+agent:
+  _target_: gello.agents.gello_agent.GelloAgent
+  port: /dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FTBEO9QV-if00-port0
+  dynamixel_config:
+    _target_: gello.agents.gello_agent.DynamixelRobotConfig
+    joint_ids: [1, 2, 3, 4, 5, 6]
+    joint_offsets: [4.71239, 4.71239, 3.14159, 1.5708, 3.14159, 0.0]
+    joint_signs: [1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
+    gripper_config: [7, 147.0, 199.072265625]
+    baudrate: 4000000
+  start_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+hz: 30
