@@ -1,4 +1,4 @@
-from typing import Any, Dict, Protocol
+from typing import Any, Dict, Optional, Protocol, Sequence
 
 import numpy as np
 
@@ -22,6 +22,40 @@ class DummyAgent(Agent):
 
     def act(self, obs: Dict[str, Any]) -> np.ndarray:
         return np.zeros(self.num_dofs)
+
+
+class RelativeAgent(Agent):
+    """Drive the follower by the leader's motion since start, not its absolute pose.
+
+    On the first ``act`` call the leader's output and the follower's measured
+    ``obs["joint_positions"]`` are captured as their zeros; afterwards the action is
+    ``follower_start + (leader_now - leader_start)``. The first action is therefore the
+    follower's own pose, so nothing moves at start-up. Indices in ``absolute_indices``
+    (the gripper) pass the leader's value through unchanged.
+    """
+
+    def __init__(self, agent: Agent, absolute_indices: Sequence[int] = ()):
+        self.agent = agent
+        self.absolute_indices = list(absolute_indices)
+        self._leader_start: Optional[np.ndarray] = None
+        self._follower_start: Optional[np.ndarray] = None
+
+    def act(self, obs: Dict[str, Any]) -> np.ndarray:
+        leader = np.asarray(self.agent.act(obs), dtype=float)
+        if self._leader_start is None or self._follower_start is None:
+            follower = np.asarray(obs["joint_positions"], dtype=float)
+            assert (
+                follower.shape == leader.shape
+            ), f"leader dim {leader.shape} != follower dim {follower.shape}"
+            self._leader_start = leader.copy()
+            self._follower_start = follower.copy()
+            print(
+                f"Relative teleop zeros: leader {np.round(leader, 3)}, "
+                f"follower {np.round(follower, 3)}"
+            )
+        action = self._follower_start + (leader - self._leader_start)
+        action[self.absolute_indices] = leader[self.absolute_indices]
+        return action
 
 
 class BimanualAgent(Agent):

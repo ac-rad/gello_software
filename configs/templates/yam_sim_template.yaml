@@ -5,6 +5,8 @@ robot:
   gripper_xml_path: null
   host: "127.0.0.1"
   port: 6001
+  scale_gripper_to_ctrlrange: true
+  max_joint_vel: 1.0
 
 agent:
   _target_: gello.agents.gello_agent.GelloAgent

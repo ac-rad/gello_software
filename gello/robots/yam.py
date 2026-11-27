@@ -1,17 +1,40 @@
-from typing import Dict
+from typing import Dict, Optional
 
 import numpy as np
 
 from gello.robots.robot import Robot
+from gello.utils.rate_limit import JointRateLimiter
 
 
 class YAMRobot(Robot):
     """A class representing a simulated YAM robot."""
 
-    def __init__(self, channel="can0"):
+    def __init__(
+        self,
+        channel="can0",
+        arm_type="yam",
+        gripper_type="linear_4310",
+        max_joint_vel: Optional[float] = 1.0,
+    ):
+        """max_joint_vel: cap on each arm joint's commanded speed in rad/s (gripper exempt).
+        None disables it."""
         from i2rt.robots.get_robot import get_yam_robot
+        from i2rt.robots.utils import ArmType, GripperType
 
-        self.robot = get_yam_robot(channel=channel)
+        self.robot = get_yam_robot(
+            channel=channel,
+            arm_type=ArmType.from_string_name(arm_type),
+            gripper_type=GripperType.from_string_name(gripper_type),
+        )
+
+        self._rate_limiter: Optional[JointRateLimiter] = None
+        if max_joint_vel is not None:
+            limits = self.robot.get_robot_info().get("joint_limits")
+            self._rate_limiter = JointRateLimiter(
+                max_joint_vel,
+                get_measured=lambda: self.get_joint_pos()[:6],
+                limits=None if limits is None else np.asarray(limits)[:6],
+            )
 
         # YAM has 7 joints (6 arm joints + 1 gripper)
         self._joint_names = [
@@ -57,11 +80,14 @@ class YAMRobot(Robot):
 
     def get_observations(self) -> Dict[str, np.ndarray]:
         ee_pos_quat = np.zeros(7)  # Placeholder for FK
+        # Measured, not last-commanded: self._joint_state starts as zeros and otherwise holds
+        # the last command, so start-up logic reading it would act on a pose the arm is not in.
+        joint_pos = self.get_joint_pos()
         return {
-            "joint_positions": self._joint_state,
+            "joint_positions": joint_pos,
             "joint_velocities": self._joint_velocities,
             "ee_pos_quat": ee_pos_quat,
-            "gripper_position": np.array([self._gripper_state]),
+            "gripper_position": np.array([joint_pos[-1]]),
         }
 
     def get_joint_pos(self):
@@ -82,7 +108,10 @@ class YAMRobot(Robot):
         elif len(target_pos) < 7:
             # Pad with zeros if we have fewer than 7 joints
             target_pos = np.pad(target_pos, (0, 7 - len(target_pos)), "constant")
-        self.robot.command_joint_pos(np.array(target_pos))
+        target_pos = np.array(target_pos, dtype=float)
+        if self._rate_limiter is not None:
+            target_pos[:6] = self._rate_limiter(target_pos[:6])
+        self.robot.command_joint_pos(target_pos)
 
 
 def main():

@@ -10,6 +10,7 @@ import zmq
 from dm_control import mjcf
 
 from gello.robots.robot import Robot
+from gello.utils.rate_limit import JointRateLimiter
 
 assert mujoco.viewer is mujoco.viewer
 
@@ -138,8 +139,17 @@ class MujocoRobotServer:
         host: str = "127.0.0.1",
         port: int = 5556,
         print_joints: bool = False,
+        scale_gripper_to_ctrlrange: bool = False,
+        max_joint_vel: Optional[float] = None,
     ):
+        """scale_gripper_to_ctrlrange: the model's last actuator is a gripper whose ctrlrange is in
+        physical units (e.g. the menagerie YAM's finger, 0-0.041 m). Map the normalized 0-1 gripper
+        command onto that range, and report its position back normalized.
+
+        max_joint_vel: cap on each arm joint's commanded speed in rad/s, as YAMRobot applies on
+        hardware (a gripper actuator, if any, is exempt). None disables it."""
         self._has_gripper = gripper_xml_path is not None
+        self._scale_gripper = scale_gripper_to_ctrlrange
         arena = build_scene(xml_path, gripper_xml_path)
 
         assets: Dict[str, str] = {}
@@ -157,9 +167,27 @@ class MujocoRobotServer:
         self._data = mujoco.MjData(self._model)
 
         self._num_joints = self._model.nu
+        self._gripper_lo, self._gripper_hi = self._model.actuator_ctrlrange[-1]
+        if self._scale_gripper:
+            assert self._gripper_hi > self._gripper_lo, "last actuator has no ctrlrange"
 
         self._joint_state = np.zeros(self._num_joints)
         self._joint_cmd = self._joint_state
+
+        has_gripper_actuator = self._has_gripper or self._scale_gripper
+        self._num_arm = self._num_joints - 1 if has_gripper_actuator else self._num_joints
+        self._rate_limiter: Optional[JointRateLimiter] = None
+        if max_joint_vel is not None:
+            n = self._num_arm
+            limited = self._model.actuator_ctrllimited[:n].astype(bool)
+            limits = np.where(
+                limited[:, None], self._model.actuator_ctrlrange[:n], [-np.inf, np.inf]
+            )
+            self._rate_limiter = JointRateLimiter(
+                max_joint_vel,
+                get_measured=lambda: self._data.qpos[:n].copy(),
+                limits=limits,
+            )
 
         self._zmq_server = ZMQRobotServer(robot=self, host=host, port=port)
         self._zmq_server_thread = ZMQServerThread(self._zmq_server)
@@ -177,9 +205,19 @@ class MujocoRobotServer:
             f"Expected joint state of length {self._num_joints}, "
             f"got {len(joint_state)}."
         )
+        if self._rate_limiter is not None:
+            joint_state = np.array(joint_state, dtype=float)
+            joint_state[: self._num_arm] = self._rate_limiter(
+                joint_state[: self._num_arm]
+            )
         if self._has_gripper:
             _joint_state = joint_state.copy()
             _joint_state[-1] = _joint_state[-1] * 255
+            self._joint_cmd = _joint_state
+        elif self._scale_gripper:
+            _joint_state = joint_state.copy()
+            g = float(np.clip(_joint_state[-1], 0.0, 1.0))
+            _joint_state[-1] = self._gripper_lo + g * (self._gripper_hi - self._gripper_lo)
             self._joint_cmd = _joint_state
         else:
             self._joint_cmd = joint_state.copy()
@@ -208,6 +246,11 @@ class MujocoRobotServer:
             ee_quat = np.zeros(4)
             ee_quat[0] = 1
         gripper_pos = self._data.qpos.copy()[self._num_joints - 1]
+        if self._scale_gripper:
+            gripper_pos = (gripper_pos - self._gripper_lo) / (
+                self._gripper_hi - self._gripper_lo
+            )
+            joint_positions[-1] = gripper_pos
         return {
             "joint_positions": joint_positions,
             "joint_velocities": joint_velocities,
@@ -227,7 +270,12 @@ class MujocoRobotServer:
                 self._data.ctrl[:] = self._joint_cmd
                 # self._data.qpos[:] = self._joint_cmd
                 mujoco.mj_step(self._model, self._data)
-                self._joint_state = self._data.qpos.copy()[: self._num_joints]
+                joint_state = self._data.qpos.copy()[: self._num_joints]
+                if self._scale_gripper:
+                    joint_state[-1] = (joint_state[-1] - self._gripper_lo) / (
+                        self._gripper_hi - self._gripper_lo
+                    )
+                self._joint_state = joint_state
 
                 if self._print_joints:
                     print(self._joint_state)

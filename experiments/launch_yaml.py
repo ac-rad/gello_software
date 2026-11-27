@@ -74,6 +74,24 @@ class Args:
     use_save_interface: bool = False
     """Enable saving data with keyboard interface."""
 
+    relative: bool = True
+    """Relative teleop: the leader's and follower's poses at start are each taken as zero, and
+    the follower moves by the leader's motion since then, so nothing moves at start-up. The
+    gripper stays absolute. --no-relative restores absolute mapping (with the move to
+    start_joints first)."""
+
+
+def make_agent(agent_cfg: dict, relative: bool):
+    agent = instantiate_from_dict(agent_cfg)
+    if not relative:
+        return agent
+    from gello.agents.agent import RelativeAgent
+
+    has_gripper = (agent_cfg.get("dynamixel_config") or {}).get(
+        "gripper_config"
+    ) is not None
+    return RelativeAgent(agent, absolute_indices=[-1] if has_gripper else [])
+
 
 def signal_handler(signum, frame):
     """Handle shutdown signals gracefully."""
@@ -109,11 +127,11 @@ def main():
         from gello.agents.agent import BimanualAgent
 
         agent = BimanualAgent(
-            agent_left=instantiate_from_dict(left_cfg["agent"]),
-            agent_right=instantiate_from_dict(right_cfg["agent"]),
+            agent_left=make_agent(left_cfg["agent"], args.relative),
+            agent_right=make_agent(right_cfg["agent"], args.relative),
         )
     else:
-        agent = instantiate_from_dict(left_cfg["agent"])
+        agent = make_agent(left_cfg["agent"], args.relative)
 
     # Create robot(s)
     left_robot_cfg = left_cfg["robot"]
@@ -199,7 +217,9 @@ def main():
     # Move robot to start_joints position if specified in config
     from gello.utils.launch_utils import move_to_start_position
 
-    if bimanual:
+    if args.relative:
+        pass  # the follower starts where it is; RelativeAgent zeroes on its first act()
+    elif bimanual:
         move_to_start_position(env, bimanual, left_cfg, right_cfg)
     else:
         move_to_start_position(env, bimanual, left_cfg)

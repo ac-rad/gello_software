@@ -43,6 +43,15 @@ class Args:
     channel: str = "can_left"
     """CAN channel for YAM robot communication."""
 
+    arm_type: str = "yam"
+    """i2rt arm type of the follower (e.g. yam, yam_pro, yam_ultra)."""
+
+    gripper_type: str = "linear_4310"
+    """i2rt gripper type of the follower."""
+
+    baudrate: int = 57600
+    """Baud rate the GELLO's Dynamixel servos are configured for."""
+
     def __post_init__(self):
         assert len(self.joint_signs) == len(self.start_joints)
         for idx, j in enumerate(self.joint_signs):
@@ -89,7 +98,9 @@ def get_joint_offsets(
 ) -> Tuple[list, Optional[Tuple[float, float]]]:
     """Get joint offsets using the same logic as gello_get_offset.py."""
     joint_ids = list(range(1, args.num_joints + 1))
-    driver = DynamixelDriver(joint_ids, port=port, baudrate=57600)
+    driver = DynamixelDriver(
+        joint_ids, port=port, baudrate=args.baudrate, use_fake_fallback=False
+    )
 
     def get_error(offset: float, index: int, joint_state: np.ndarray) -> float:
         joint_sign_i = args.joint_signs[index]
@@ -258,6 +269,11 @@ def main(args: Args) -> None:
         sim_config = update_config_with_offsets(
             sim_template, port, joint_offsets, gripper_config
         )
+        for cfg in (hardware_config, sim_config):
+            cfg["agent"]["dynamixel_config"]["baudrate"] = args.baudrate
+        hardware_config["robot"]["channel"] = args.channel
+        hardware_config["robot"]["arm_type"] = args.arm_type
+        hardware_config["robot"]["gripper_type"] = args.gripper_type
 
     except FileNotFoundError as e:
         print(f"Error: Template config file not found: {e}")
